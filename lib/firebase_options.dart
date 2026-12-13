@@ -23,12 +23,12 @@ class DefaultFirebaseOptions {
   }
 
   static const FirebaseOptions android = FirebaseOptions(
-    apiKey: 'YOUR_API_KEY',
-    appId: 'YOUR_ANDROID_APP_ID',
-    messagingSenderId: 'YOUR_MESSAGING_SENDER_ID',
-    projectId: 'YOUR_PROJECT_ID',
+    apiKey: 'AIzaSyDZkrfkgWXcoJtXb7gzj9fRc9P1DJYOBR8',
+    appId: '1:422965453064:android:5d84d6af8161b86e1c8cbd',
+    messagingSenderId: '422965453064',
+    projectId: 'where-money-b9157',
+    storageBucket: 'where-money-b9157.firebasestorage.app',
   );
-
   static const FirebaseOptions ios = FirebaseOptions(
     apiKey: 'YOUR_API_KEY',
     appId: 'YOUR_IOS_APP_ID',

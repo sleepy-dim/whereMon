@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "422965453064",
+    "project_id": "where-money-b9157",
+    "storage_bucket": "where-money-b9157.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:422965453064:android:5d84d6af8161b86e1c8cbd",
+        "android_client_info": {
+          "package_name": "com.kokorori.where_money"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyDZkrfkgWXcoJtXb7gzj9fRc9P1DJYOBR8"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

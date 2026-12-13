@@ -1,5 +1,1 @@
-{
-  "firestore": {
-    "rules": "firestore.rules"
-  }
-}
+{"firestore":{"rules":"firestore.rules"},"flutter":{"platforms":{"android":{"default":{"projectId":"where-money-b9157","appId":"1:422965453064:android:5d84d6af8161b86e1c8cbd","fileOutput":"android/app/google-services.json"}},"dart":{"lib/firebase_options.dart":{"projectId":"where-money-b9157","configurations":{"android":"1:422965453064:android:5d84d6af8161b86e1c8cbd"}}}}}}
