@@ -50,6 +50,17 @@ void main() {
     expect(query.timePeriod, 'month');
   });
 
+  test('local assistant understands spending analysis and budget commands', () {
+    final breakdown = parseSmartInput('What did I spend money on this month?');
+    expect(breakdown.isQuery, true);
+    expect(breakdown.queryType, 'spend_breakdown');
+
+    final budget = parseSmartInput('Set food budget to 500');
+    expect(budget.isBudgetUpdate, true);
+    expect(budget.categoryId, 'food');
+    expect(budget.amount, 500);
+  });
+
   test('Firebase AI voice output validates transaction details', () {
     final parsed = FirebaseVoiceCommandService.decodeResponse(
       '{"intent":"transaction","amount":18.5,"type":"expense",'
@@ -165,4 +176,57 @@ void main() {
 
     expect(find.text('Welcome to Where Money'), findsOneWidget);
   });
+
+  testWidgets(
+    'money assistant answers spending and updates category budgets locally',
+    (tester) async {
+      mockNotifications();
+      SharedPreferences.setMockInitialValues({
+        'settings':
+            '{"hasSeenOnboarding":true,"theme":"dark","currency":"USD"}',
+      });
+
+      final state = AppState();
+      addTearDown(state.dispose);
+      await tester.pumpWidget(
+        ChangeNotifierProvider.value(
+          value: state,
+          child: const MaterialApp(home: SizedBox.shrink()),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      final today = formatDateForInput(DateTime.now());
+      state.transactions = [
+        Transaction(
+          id: 'food-expense',
+          amount: 25,
+          type: TransactionType.expense,
+          categoryId: 'food',
+          date: today,
+        ),
+        Transaction(
+          id: 'travel-expense',
+          amount: 12.5,
+          type: TransactionType.expense,
+          categoryId: 'transportation',
+          date: today,
+        ),
+      ];
+
+      expect(
+        state.processSmartInput('What did I spend money on this month?'),
+        isNull,
+      );
+      expect(state.smartMessages.last.text, contains('Food'));
+      expect(state.smartMessages.last.text, contains('Transportation'));
+
+      expect(state.processSmartInput('Set food budget to 500'), isNull);
+      expect(
+        state.categories.firstWhere((category) => category.id == 'food').budget,
+        500,
+      );
+      expect(state.smartMessages.last.text, contains('monthly budget set'));
+    },
+  );
 }

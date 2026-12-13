@@ -98,11 +98,12 @@ API is enabled.
    the keystore out of Git. For Google Play releases, use a dedicated release
    keystore and register its SHA-1 and SHA-256 fingerprints in Firebase.
 
-The microphone uses the device speech recognizer. When Firebase AI is
-configured, the recognized text (not the audio recording) is sent to Gemini
-through Firebase AI Logic for structured command interpretation. Transaction
-commands still open the review form before they are saved. No Gemini API key is
-embedded in the app.
+The Money Assistant handles typed commands, spending summaries, and category
+budget updates locally. Voice input uses the device's configured Android speech
+recognizer; the app then processes the transcript locally without sending it or
+your finance data to Groq or Gemini. Try “What did I spend money on?”, “Set
+food budget to 500,” or “Coffee 25.” Transaction commands still open the review
+form before they are saved.
 
 ## Build and validate
 

@@ -1396,7 +1396,10 @@ class AppState extends ChangeNotifier {
 
   // Smart Input Processing
   SmartParseResult? processSmartInput(String rawText) {
-    return processSmartResult(rawText, parseSmartInput(rawText));
+    return processSmartResult(
+      rawText,
+      parseSmartInput(rawText, categories: categories),
+    );
   }
 
   SmartParseResult? processSmartResult(
@@ -1410,14 +1413,16 @@ class AppState extends ChangeNotifier {
     notifyListeners();
 
     if (result.isQuery) {
-      var responseText = "I couldn't quite understand that query.";
+      var responseText =
+          'I can summarize spending, check category budgets, or tell you your balance.';
       final now = DateTime.now();
 
       if (result.queryType == 'balance') {
         responseText =
             'Your current total balance is ${formatCurrency(balance, settings.currency)}.';
       } else if (result.queryType == 'spend_total' ||
-          result.queryType == 'spend_category') {
+          result.queryType == 'spend_category' ||
+          result.queryType == 'spend_breakdown') {
         var relevantTx = transactions.where(
           (t) => t.type == TransactionType.expense,
         );
@@ -1441,6 +1446,14 @@ class AppState extends ChangeNotifier {
           );
         }
 
+        final timeLabel = switch (result.timePeriod) {
+          'today' => 'today',
+          'week' => 'this week',
+          'year' => 'this year',
+          'all' => 'all time',
+          _ => 'this month',
+        };
+
         if (result.queryType == 'spend_category' &&
             result.queryTarget != null) {
           relevantTx = relevantTx.where(
@@ -1453,67 +1466,135 @@ class AppState extends ChangeNotifier {
                   ?.name ??
               'that category';
           final sum = relevantTx.fold(0.0, (s, t) => s + t.amount);
-          final timeLabel = result.timePeriod == 'all'
-              ? 'in total'
-              : 'this ${result.timePeriod}';
           responseText =
               'You spent ${formatCurrency(sum, settings.currency)} on $catName $timeLabel.';
+        } else if (result.queryType == 'spend_breakdown') {
+          final totals = <String, double>{};
+          for (final transaction in relevantTx) {
+            totals.update(
+              transaction.categoryId,
+              (total) => total + transaction.amount,
+              ifAbsent: () => transaction.amount,
+            );
+          }
+          final ranked = totals.entries.toList()
+            ..sort((left, right) => right.value.compareTo(left.value));
+          if (ranked.isEmpty) {
+            responseText = 'You have no recorded expenses $timeLabel.';
+          } else {
+            final topCategories = ranked
+                .take(5)
+                .map((entry) {
+                  final name =
+                      categories
+                          .where((category) => category.id == entry.key)
+                          .firstOrNull
+                          ?.name ??
+                      'Other';
+                  return '$name ${formatCurrency(entry.value, settings.currency)}';
+                })
+                .join(', ');
+            final total = relevantTx.fold(0.0, (sum, t) => sum + t.amount);
+            responseText =
+                'Your top spending categories $timeLabel: $topCategories. '
+                'Total: ${formatCurrency(total, settings.currency)}.';
+          }
         } else {
           final sum = relevantTx.fold(0.0, (s, t) => s + t.amount);
-          final timeLabel = result.timePeriod == 'all'
-              ? 'in total'
-              : 'this ${result.timePeriod}';
           responseText =
               'You spent a total of ${formatCurrency(sum, settings.currency)} $timeLabel.';
         }
       } else if (result.queryType == 'budget_status') {
-        final monthExp = transactions
-            .where((t) {
-              final d = parseLocalDate(t.date);
-              return t.type == TransactionType.expense &&
-                  d.month == now.month &&
-                  d.year == now.year;
-            })
-            .fold(0.0, (s, t) => s + t.amount);
-        final totalBudget = categories.fold(0.0, (s, c) => s + (c.budget ?? 0));
-
-        if (totalBudget == 0) {
-          responseText = "You haven't set up any budgets yet.";
+        final budgetedCategories = categories.where((category) {
+          return category.type == TransactionType.expense &&
+              (category.budget ?? 0) > 0 &&
+              (result.queryTarget == null || category.id == result.queryTarget);
+        }).toList();
+        if (budgetedCategories.isEmpty) {
+          final categoryName = categories
+              .where((category) => category.id == result.queryTarget)
+              .firstOrNull
+              ?.name;
+          responseText = categoryName == null
+              ? 'No expense budgets are set yet. Try “set food budget to 500.”'
+              : 'No budget is set for $categoryName yet. Try “set $categoryName budget to 500.”';
         } else {
-          final remaining = totalBudget - monthExp;
+          final budgetedIds = budgetedCategories.map((c) => c.id).toSet();
+          final monthExpenses = transactions
+              .where((t) {
+                final d = parseLocalDate(t.date);
+                return t.type == TransactionType.expense &&
+                    d.month == now.month &&
+                    d.year == now.year &&
+                    budgetedIds.contains(t.categoryId);
+              })
+              .fold(0.0, (sum, t) => sum + t.amount);
+          final totalBudget = budgetedCategories.fold(
+            0.0,
+            (sum, category) => sum + category.budget!,
+          );
+          final remaining = totalBudget - monthExpenses;
+          final budgetLabel = result.queryTarget == null
+              ? 'across ${budgetedCategories.length} category budgets'
+              : 'for ${budgetedCategories.first.name}';
           if (remaining < 0) {
             responseText =
-                'You are over your total budget by ${formatCurrency(remaining.abs(), settings.currency)} this month.';
+                'You are over budget by ${formatCurrency(remaining.abs(), settings.currency)} $budgetLabel this month.';
           } else {
             responseText =
-                "You have ${formatCurrency(remaining, settings.currency)} left to spend this month. You're on track!";
+                "You've spent ${formatCurrency(monthExpenses, settings.currency)} of "
+                '${formatCurrency(totalBudget, settings.currency)} $budgetLabel this month, '
+                '${formatCurrency(remaining, settings.currency)} left.';
           }
         }
       }
 
-      Future.delayed(const Duration(milliseconds: 400), () {
-        smartMessages = [
-          ...smartMessages,
-          SmartMessage(text: responseText, isUser: false),
-        ];
-        notifyListeners();
-      });
+      _addSmartReply(responseText);
       return null;
-    } else {
-      pendingSmartData = result;
-      Future.delayed(const Duration(milliseconds: 300), () {
-        smartMessages = [
-          ...smartMessages,
-          SmartMessage(
-            text:
-                'Alright! Opening the editor to log ${result.type == TransactionType.income ? 'income' : 'an expense'} of ${formatCurrency(result.amount, settings.currency)}...',
-            isUser: false,
-          ),
-        ];
-        notifyListeners();
-      });
-      return result;
     }
+
+    if (result.isBudgetUpdate) {
+      final category = categories.where((item) {
+        return item.id == result.categoryId &&
+            item.type == TransactionType.expense;
+      }).firstOrNull;
+      if (result.amount <= 0) {
+        _addSmartReply(
+          'What monthly amount should I set? For example, “set food budget to 500.”',
+        );
+      } else if (category == null) {
+        _addSmartReply(
+          'Which expense category should I budget for? Try “set food budget to 500.”',
+        );
+      } else {
+        bulkUpdateBudgets({category.id: result.amount});
+        _addSmartReply(
+          '${category.name} monthly budget set to '
+          '${formatCurrency(result.amount, settings.currency)}.',
+        );
+      }
+      return null;
+    }
+
+    if (result.amount <= 0 || !result.amount.isFinite) {
+      _addSmartReply(
+        'I can answer spending and budget questions, set an expense-category budget, '
+        'or prepare a transaction. Try “what did I spend money on?” or “coffee 25.”',
+      );
+      return null;
+    }
+
+    pendingSmartData = result;
+    _addSmartReply(
+      'Opening the editor to log ${result.type == TransactionType.income ? 'income' : 'an expense'} '
+      'of ${formatCurrency(result.amount, settings.currency)}...',
+    );
+    return result;
+  }
+
+  void _addSmartReply(String text) {
+    smartMessages = [...smartMessages, SmartMessage(text: text, isUser: false)];
+    notifyListeners();
   }
 
   Future<bool> exportReportPdf() async {

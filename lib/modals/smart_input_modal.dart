@@ -3,7 +3,6 @@ import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:provider/provider.dart';
 import 'package:speech_to_text/speech_to_text.dart';
 
-import '../services/firebase_services.dart';
 import '../services/smart_parser.dart';
 import '../state/app_state.dart';
 import '../theme/app_theme.dart';
@@ -42,7 +41,6 @@ class _SmartInputSheetState extends State<_SmartInputSheet> {
   final SpeechToText _speech = SpeechToText();
   bool _isListening = false;
   bool _isProcessing = false;
-  bool _hasVoiceTranscript = false;
 
   @override
   void dispose() {
@@ -56,7 +54,7 @@ class _SmartInputSheetState extends State<_SmartInputSheet> {
       await _speech.stop();
       setState(() => _isListening = false);
       if (_controller.text.trim().isNotEmpty) {
-        await _process(fromVoice: true);
+        await _process();
       }
       return;
     }
@@ -92,38 +90,20 @@ class _SmartInputSheetState extends State<_SmartInputSheet> {
         if (!mounted) return;
         setState(() {
           _controller.text = result.recognizedWords;
-          _hasVoiceTranscript = result.recognizedWords.trim().isNotEmpty;
         });
       },
       listenOptions: SpeechListenOptions(localeId: 'en_US'),
     );
   }
 
-  Future<void> _process({bool fromVoice = false}) async {
+  Future<void> _process() async {
     final text = _controller.text.trim();
     if (text.isEmpty || _isProcessing) return;
     final state = context.read<AppState>();
     setState(() => _isProcessing = true);
     try {
-      final ai = FirebaseVoiceCommandService.instance;
-      final result = fromVoice && ai.isAvailable
-          ? await ai.interpret(
-              transcript: text,
-              categoryIds: state.categories
-                  .map((category) => category.id)
-                  .toList(),
-            )
-          : null;
-      final parsed = result == null
-          ? state.processSmartInput(text)
-          : state.processSmartResult(text, result);
-      if (fromVoice && result == null) {
-        state.showToast(
-          'Firebase AI is not configured; voice command parsed locally.',
-        );
-      }
+      final parsed = state.processSmartInput(text);
       _controller.clear();
-      _hasVoiceTranscript = false;
       if (mounted) setState(() {});
       if (parsed != null) {
         await Future<void>.delayed(const Duration(milliseconds: 600));
@@ -131,16 +111,6 @@ class _SmartInputSheetState extends State<_SmartInputSheet> {
         Navigator.of(context).pop();
         widget.onParsedTransaction(parsed);
       }
-    } catch (error, stackTrace) {
-      debugPrint('AI voice command failed: $error\n$stackTrace');
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text(
-            'AI could not interpret that command. Check your connection and Firebase setup, then try again.',
-          ),
-        ),
-      );
     } finally {
       if (mounted) setState(() => _isProcessing = false);
     }
@@ -175,7 +145,7 @@ class _SmartInputSheetState extends State<_SmartInputSheet> {
                     ),
                     const SizedBox(width: 8),
                     Text(
-                      'Smart Add',
+                      'Money Assistant',
                       style: TextStyle(
                         color: widget.palette.text,
                         fontSize: 20,
@@ -217,7 +187,7 @@ class _SmartInputSheetState extends State<_SmartInputSheet> {
                           ),
                           const SizedBox(height: 16),
                           Text(
-                            'Ask about your spending, check your budget, or log a transaction quickly.',
+                            'Ask about your spending, set an expense budget, or prepare a transaction. Your finance data stays on this device.',
                             textAlign: TextAlign.center,
                             style: TextStyle(
                               color: widget.palette.textSecondary,
@@ -227,7 +197,7 @@ class _SmartInputSheetState extends State<_SmartInputSheet> {
                           ),
                           const SizedBox(height: 12),
                           Text(
-                            '"How much did I spend on food this month?"\n"Am I on track?"\n"Lunch 25"',
+                            '"What did I spend money on?"\n"Set food budget to 500"\n"Coffee 25"',
                             textAlign: TextAlign.center,
                             style: TextStyle(
                               color: widget.palette.textSecondary.withValues(
@@ -289,7 +259,6 @@ class _SmartInputSheetState extends State<_SmartInputSheet> {
                     child: TextField(
                       controller: _controller,
                       onChanged: (_) {
-                        _hasVoiceTranscript = false;
                         setState(() {});
                       },
                       maxLines: 3,
@@ -299,7 +268,7 @@ class _SmartInputSheetState extends State<_SmartInputSheet> {
                         fontSize: 16,
                       ),
                       decoration: InputDecoration(
-                        hintText: 'Type here...',
+                        hintText: 'Ask or tell me what to do...',
                         hintStyle: TextStyle(
                           color: widget.palette.textSecondary,
                         ),
@@ -329,11 +298,11 @@ class _SmartInputSheetState extends State<_SmartInputSheet> {
               width: double.infinity,
               child: ElevatedButton.icon(
                 onPressed: _controller.text.trim().isNotEmpty && !_isProcessing
-                    ? () => _process(fromVoice: _hasVoiceTranscript)
+                    ? _process
                     : null,
                 icon: const Icon(LucideIcons.arrowRight, color: Colors.black),
                 label: const Text(
-                  'Process',
+                  'Send',
                   style: TextStyle(
                     color: Colors.black,
                     fontWeight: FontWeight.bold,
