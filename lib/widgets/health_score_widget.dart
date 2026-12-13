@@ -75,12 +75,31 @@ class HealthScoreWidget extends StatelessWidget {
       emergencyScore = 15;
     }
 
+    final hasFinancialData =
+        income > 0 ||
+        expense > 0 ||
+        totalBudget > 0 ||
+        activeIOwe > 0 ||
+        balance != 0 ||
+        last30DaysExp > 0;
+    if (!hasFinancialData) {
+      return Container(
+        margin: const EdgeInsets.only(bottom: 16),
+        padding: const EdgeInsets.all(16),
+        decoration: BoxDecoration(
+          color: palette.card,
+          borderRadius: BorderRadius.circular(16),
+          border: Border.all(color: palette.border),
+        ),
+        child: Text(
+          'Add transactions, a budget, or a debt to see your financial health score.',
+          style: TextStyle(color: palette.textSecondary, fontSize: 13),
+        ),
+      );
+    }
+
     final score =
         (savingsScore + budgetScore + debtScore + emergencyScore).round();
-
-    if (score == 0 && income == 0 && expense == 0 && balance == 0) {
-      return const SizedBox.shrink();
-    }
 
     final pillars = [
       (name: 'savings', ratio: savingsScore / 40),

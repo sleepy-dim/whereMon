@@ -233,7 +233,7 @@ class _MainShellState extends State<MainShell> {
                 ),
                 _NavItem(
                   icon: LucideIcons.user,
-                  label: 'Me',
+                  label: 'Account',
                   active: state.activeTab == TabView.me,
                   palette: palette,
                   onTap: () => state.setActiveTab(TabView.me),
@@ -483,7 +483,7 @@ class _MainShellState extends State<MainShell> {
             ),
             const SizedBox(width: 12),
             Text(
-              'My Finance',
+              'Account',
               style: TextStyle(
                 color: palette.text,
                 fontSize: 22,

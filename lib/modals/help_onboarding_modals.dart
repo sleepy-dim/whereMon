@@ -293,7 +293,7 @@ class _OnboardingOverlayState extends State<OnboardingOverlay> {
     (
       title: "You're Ready!",
       desc:
-          'Explore settings to customize your currency and theme. This guide is always available in Help.',
+          'Customize your settings, and open Account to connect Google for cloud backup. This guide is always available in Help.',
       icon: LucideIcons.checkCircle2,
       color: widget.palette.primary,
     ),

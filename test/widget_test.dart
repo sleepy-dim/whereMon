@@ -9,7 +9,31 @@ import 'package:where_money/models/types.dart';
 import 'package:where_money/services/firebase_services.dart';
 import 'package:where_money/services/smart_parser.dart';
 import 'package:where_money/state/app_state.dart';
+import 'package:where_money/theme/app_theme.dart';
 import 'package:where_money/utils/formatters.dart';
+import 'package:where_money/widgets/health_score_widget.dart';
+
+void mockNotifications() {
+  const notificationsChannel = MethodChannel(
+    'dexterous.com/flutter/local_notifications',
+  );
+  final binaryMessenger =
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+  AndroidFlutterLocalNotificationsPlugin.registerWith();
+  binaryMessenger.setMockMethodCallHandler(notificationsChannel, (call) async {
+    switch (call.method) {
+      case 'initialize':
+        return true;
+      case 'pendingNotificationRequests':
+        return <Object?>[];
+      default:
+        return null;
+    }
+  });
+  addTearDown(
+    () => binaryMessenger.setMockMethodCallHandler(notificationsChannel, null),
+  );
+}
 
 void main() {
   test('parseSmartInput parses expense dictation and queries', () {
@@ -74,31 +98,34 @@ void main() {
     expect(groups.first.totalExpense, 35);
   });
 
+  testWidgets('health score waits for financial data', (tester) async {
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: HealthScoreWidget(
+            transactions: const [],
+            categories: const [],
+            debts: const [],
+            balance: 0,
+            palette: AppPalette.dark,
+          ),
+        ),
+      ),
+    );
+
+    expect(find.text('45'), findsNothing);
+    expect(
+      find.text(
+        'Add transactions, a budget, or a debt to see your financial health score.',
+      ),
+      findsOneWidget,
+    );
+  });
+
   testWidgets('WhereMoneyApp boots and renders Home tab after onboarding', (
     tester,
   ) async {
-    const notificationsChannel = MethodChannel(
-      'dexterous.com/flutter/local_notifications',
-    );
-    final binaryMessenger =
-        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
-    AndroidFlutterLocalNotificationsPlugin.registerWith();
-    binaryMessenger.setMockMethodCallHandler(notificationsChannel, (
-      call,
-    ) async {
-      switch (call.method) {
-        case 'initialize':
-          return true;
-        case 'pendingNotificationRequests':
-          return <Object?>[];
-        default:
-          return null;
-      }
-    });
-    addTearDown(
-      () =>
-          binaryMessenger.setMockMethodCallHandler(notificationsChannel, null),
-    );
+    mockNotifications();
 
     SharedPreferences.setMockInitialValues({
       'settings': '{"hasSeenOnboarding":true,"theme":"dark","currency":"USD"}',
@@ -114,6 +141,28 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('My Wallet'), findsOneWidget);
+    expect(find.text('Account'), findsOneWidget);
     expect(find.byType(FloatingActionButton), findsOneWidget);
+
+    await tester.tap(find.text('Account'));
+    await tester.pumpAndSettle();
+    expect(find.text('Cloud backup'), findsOneWidget);
+    expect(find.text('Connect Google account'), findsOneWidget);
+  });
+
+  testWidgets('first launch shows the onboarding introduction', (tester) async {
+    mockNotifications();
+    SharedPreferences.setMockInitialValues({});
+
+    await tester.pumpWidget(
+      ChangeNotifierProvider(
+        create: (_) => AppState(),
+        child: const WhereMoneyApp(),
+      ),
+    );
+
+    await tester.pumpAndSettle();
+
+    expect(find.text('Welcome to Where Money'), findsOneWidget);
   });
 }
