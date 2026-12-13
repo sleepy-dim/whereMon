@@ -12,7 +12,20 @@
           "package_name": "com.kokorori.where_money"
         }
       },
-      "oauth_client": [],
+      "oauth_client": [
+        {
+          "client_id": "422965453064-0nnmlmeg1fc9abh57h7c1p7hna49e2iv.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "com.kokorori.where_money",
+            "certificate_hash": "0804b0ce60836cd82cc90b191605fff2d7e98c4c"
+          }
+        },
+        {
+          "client_id": "422965453064-gsbr617fhcpskedktvge2i9844l4u07r.apps.googleusercontent.com",
+          "client_type": 3
+        }
+      ],
       "api_key": [
         {
           "current_key": "AIzaSyDZkrfkgWXcoJtXb7gzj9fRc9P1DJYOBR8"
@@ -20,7 +33,12 @@
       ],
       "services": {
         "appinvite_service": {
-          "other_platform_oauth_client": []
+          "other_platform_oauth_client": [
+            {
+              "client_id": "422965453064-gsbr617fhcpskedktvge2i9844l4u07r.apps.googleusercontent.com",
+              "client_type": 3
+            }
+          ]
         }
       }
     }

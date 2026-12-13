@@ -33,13 +33,11 @@ Its Android app (`com.kokorori.where_money`) is registered, Firestore is
 created in `asia-south1`, the per-user rules are deployed, and Gemini Developer
 API is enabled.
 
-1. Enable Google sign-in in [Firebase Authentication](https://console.firebase.google.com/project/where-money-b9157/authentication/providers):
-   choose **Google**, enable it, select a support email, and save.
-2. Set the Google OAuth web client ID as the GitHub Actions repository variable
-   `GOOGLE_SIGN_IN_SERVER_CLIENT_ID` under **Settings → Secrets and variables
-   → Actions → Variables**. The app already has the Android debug signing
-   fingerprints registered. If you switch to a production signing key, add
-   that key's SHA-1 and SHA-256 fingerprints in Firebase project settings too.
+1. Google sign-in is enabled in [Firebase Authentication](https://console.firebase.google.com/project/where-money-b9157/authentication/providers).
+   Android OAuth clients are included in `android/app/google-services.json`;
+   the Android SDK reads the web client ID from this file. The app's current
+   debug signing fingerprints are registered. If you switch to a production
+   signing key, add that key's SHA-1 and SHA-256 fingerprints in Firebase too.
 3. If regenerating platform options, install and authenticate the Firebase CLI,
    then install FlutterFire:
 
@@ -66,19 +64,21 @@ API is enabled.
    The first sync uploads local data to a new account; later sign-ins restore
    that account's cloud snapshot to the device. Receipt photos remain local to
    the device and are not uploaded to Firebase Storage.
-5. Before testing Firebase AI on a device, register the Android app with
-   **App Check** in the Firebase Console. Debug builds use the App Check debug
-   provider; register its generated debug token. Configure Play Integrity for
-   Android release before enforcing App Check in production.
-6. Google sign-in needs the OAuth web client ID at runtime. Run locally with:
+5. A debug App Check token has been registered for the development emulator.
+   Register a separate generated token for each additional debug device. Set up
+   Play Integrity for the Android app before using Firebase AI in a
+   production-signed release; do not enforce it for the current debug-signed
+   APK.
+6. To run locally with an optional OAuth client ID override:
 
    ```sh
    flutter run --dart-define=GOOGLE_SIGN_IN_SERVER_CLIENT_ID=YOUR_WEB_CLIENT_ID --dart-define=GOOGLE_SIGN_IN_IOS_CLIENT_ID=YOUR_IOS_CLIENT_ID
    ```
 
-   For CI builds, set `GOOGLE_SIGN_IN_SERVER_CLIENT_ID` as a repository
-   variable. The current release APK uses a debug signing key; configure a
-   production signing key before publishing to Google Play.
+   The Android Firebase config already provides the web client ID, so no
+   repository variable is needed for Android CI builds. The current release
+   APK uses a debug signing key; configure a production signing key before
+   publishing to Google Play.
 
 The microphone uses the device speech recognizer. When Firebase AI is
 configured, the recognized text (not the audio recording) is sent to Gemini
