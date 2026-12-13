@@ -368,7 +368,16 @@ class _OnboardingOverlayState extends State<OnboardingOverlay> {
                             shape: BoxShape.circle,
                           ),
                           alignment: Alignment.center,
-                          child: Icon(step.icon, size: 78, color: step.color),
+                          child: i == 0
+                              ? ClipOval(
+                                  child: Image.asset(
+                                    'assets/images/logo.png',
+                                    width: 180,
+                                    height: 180,
+                                    fit: BoxFit.cover,
+                                  ),
+                                )
+                              : Icon(step.icon, size: 78, color: step.color),
                         ),
                         const SizedBox(height: 36),
                         Text(
