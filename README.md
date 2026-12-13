@@ -38,7 +38,7 @@ API is enabled.
    the Android SDK reads the web client ID from this file. The app's current
    debug signing fingerprints are registered. If you switch to a production
    signing key, add that key's SHA-1 and SHA-256 fingerprints in Firebase too.
-3. If regenerating platform options, install and authenticate the Firebase CLI,
+2. If regenerating platform options, install and authenticate the Firebase CLI,
    then install FlutterFire:
 
    ```sh
@@ -53,7 +53,7 @@ API is enabled.
    flutterfire configure --project where-money-b9157 --platforms android
    ```
 
-4. The database and rules are already provisioned. To redeploy the included
+3. The database and rules are already provisioned. To redeploy the included
    per-user rules after changing them:
 
    ```sh
@@ -64,21 +64,39 @@ API is enabled.
    The first sync uploads local data to a new account; later sign-ins restore
    that account's cloud snapshot to the device. Receipt photos remain local to
    the device and are not uploaded to Firebase Storage.
-5. A debug App Check token has been registered for the development emulator.
+4. A debug App Check token has been registered for the development emulator.
    Register a separate generated token for each additional debug device. Set up
    Play Integrity for the Android app before using Firebase AI in a
    production-signed release; do not enforce it for the current debug-signed
    APK.
-6. To run locally with an optional OAuth client ID override:
+5. To run locally with an optional OAuth client ID override:
 
    ```sh
    flutter run --dart-define=GOOGLE_SIGN_IN_SERVER_CLIENT_ID=YOUR_WEB_CLIENT_ID --dart-define=GOOGLE_SIGN_IN_IOS_CLIENT_ID=YOUR_IOS_CLIENT_ID
    ```
 
-   The Android Firebase config already provides the web client ID, so no
-   repository variable is needed for Android CI builds. The current release
-   APK uses a debug signing key; configure a production signing key before
-   publishing to Google Play.
+   The Android Firebase config already provides the web client ID. GitHub
+   Actions release builds also need a stable Android signing key so their
+   certificate matches the OAuth client registered with Firebase. Add these
+   repository Actions secrets under **Settings → Secrets and variables →
+   Actions**:
+
+   - `ANDROID_KEYSTORE_BASE64`
+   - `ANDROID_KEYSTORE_PASSWORD`
+   - `ANDROID_KEY_ALIAS`
+   - `ANDROID_KEY_PASSWORD`
+
+   To keep using this project's already-registered development certificate,
+   encode the local Android debug keystore in PowerShell with:
+
+   ```powershell
+   [Convert]::ToBase64String([IO.File]::ReadAllBytes("$env:USERPROFILE\.android\debug.keystore"))
+   ```
+
+   Save the output as `ANDROID_KEYSTORE_BASE64`; the standard debug keystore
+   uses `android` for both passwords and `androiddebugkey` for the alias. Keep
+   the keystore out of Git. For Google Play releases, use a dedicated release
+   keystore and register its SHA-1 and SHA-256 fingerprints in Firebase.
 
 The microphone uses the device speech recognizer. When Firebase AI is
 configured, the recognized text (not the audio recording) is sent to Gemini
@@ -94,5 +112,6 @@ flutter test
 flutter build apk --release
 ```
 
-GitHub Actions runs analysis and tests and uploads a release APK artifact when
-changes are pushed to `main`.
+GitHub Actions runs analysis and tests for pull requests. Pushes to `main` and
+manual runs also build and upload a release APK, and require the signing secrets
+described above.
