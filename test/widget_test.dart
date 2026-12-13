@@ -6,6 +6,7 @@ import 'package:provider/provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:where_money/main.dart';
 import 'package:where_money/models/types.dart';
+import 'package:where_money/services/firebase_services.dart';
 import 'package:where_money/services/smart_parser.dart';
 import 'package:where_money/state/app_state.dart';
 import 'package:where_money/utils/formatters.dart';
@@ -23,6 +24,31 @@ void main() {
     expect(query.queryType, 'spend_category');
     expect(query.queryTarget, 'food');
     expect(query.timePeriod, 'month');
+  });
+
+  test('Firebase AI voice output validates transaction details', () {
+    final parsed = FirebaseVoiceCommandService.decodeResponse(
+      '{"intent":"transaction","amount":18.5,"type":"expense",'
+      '"categoryId":"food","note":"coffee","confidence":0.94,'
+      '"queryType":null,"queryTarget":null,"timePeriod":"today"}',
+      {'food', 'other'},
+    );
+
+    expect(parsed['isQuery'], false);
+    expect(parsed['amount'], 18.5);
+    expect(parsed['categoryId'], 'food');
+    expect(parsed['type'], 'expense');
+  });
+
+  test('Firebase AI voice output rejects missing transaction amounts', () {
+    expect(
+      () => FirebaseVoiceCommandService.decodeResponse(
+        '{"intent":"transaction","amount":0,"type":"expense",'
+        '"categoryId":"food","confidence":0.9}',
+        {'food', 'other'},
+      ),
+      throwsFormatException,
+    );
   });
 
   test('groupTransactionsByDate groups and sums totals', () {

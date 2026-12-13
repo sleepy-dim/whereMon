@@ -16,6 +16,7 @@ import 'modals/smart_input_modal.dart';
 import 'modals/split_bill_modal.dart';
 import 'modals/subscription_modal.dart';
 import 'models/types.dart';
+import 'services/firebase_services.dart';
 import 'services/notification_service.dart';
 import 'state/app_state.dart';
 import 'theme/app_theme.dart';
@@ -29,8 +30,9 @@ import 'widgets/search_bar_widget.dart';
 import 'widgets/transaction_list.dart';
 import 'widgets/wallets_list.dart';
 
-void main() {
+Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  await FirebaseBootstrap.initialize();
   runApp(
     ChangeNotifierProvider(
       create: (_) => AppState(),
@@ -489,6 +491,91 @@ class _MainShellState extends State<MainShell> {
               ),
             ),
           ],
+        ),
+        const SizedBox(height: 16),
+        Container(
+          padding: const EdgeInsets.all(14),
+          decoration: BoxDecoration(
+            color: palette.card,
+            borderRadius: BorderRadius.circular(14),
+            border: Border.all(color: palette.border),
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                'Cloud backup',
+                style: TextStyle(
+                  color: palette.text,
+                  fontWeight: FontWeight.bold,
+                ),
+              ),
+              const SizedBox(height: 4),
+              Text(
+                state.signedInEmail ??
+                    (FirebaseBootstrap.isConfigured
+                        ? 'Sign in with Google to sync your finance data.'
+                        : 'Firebase is not configured. See the Firebase setup in README.'),
+                style: TextStyle(color: palette.textSecondary, fontSize: 13),
+              ),
+              if (state.cloudSyncError != null) ...[
+                const SizedBox(height: 6),
+                Text(
+                  state.cloudSyncError!,
+                  style: TextStyle(color: palette.danger, fontSize: 12),
+                ),
+              ],
+              const SizedBox(height: 8),
+              SizedBox(
+                width: double.infinity,
+                child: OutlinedButton.icon(
+                  onPressed:
+                      !FirebaseBootstrap.isConfigured || state.isCloudSyncing
+                      ? null
+                      : () async {
+                          try {
+                            if (state.signedInEmail == null) {
+                              await state.connectGoogleAccount();
+                            } else {
+                              await state.disconnectGoogleAccount();
+                            }
+                          } catch (error) {
+                            if (!mounted) return;
+                            ScaffoldMessenger.of(context).showSnackBar(
+                              SnackBar(
+                                content: Text(
+                                  'Cloud account action failed: $error',
+                                ),
+                              ),
+                            );
+                          }
+                        },
+                  icon: state.isCloudSyncing
+                      ? SizedBox(
+                          width: 18,
+                          height: 18,
+                          child: CircularProgressIndicator(
+                            strokeWidth: 2,
+                            color: palette.primary,
+                          ),
+                        )
+                      : Icon(
+                          state.signedInEmail == null
+                              ? LucideIcons.cloud
+                              : LucideIcons.logOut,
+                          size: 18,
+                        ),
+                  label: Text(
+                    state.isCloudSyncing
+                        ? 'Syncing...'
+                        : state.signedInEmail == null
+                        ? 'Connect Google account'
+                        : 'Sign out and stop syncing',
+                  ),
+                ),
+              ),
+            ],
+          ),
         ),
         const SizedBox(height: 24),
 

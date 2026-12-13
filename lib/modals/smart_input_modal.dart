@@ -3,6 +3,7 @@ import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:provider/provider.dart';
 import 'package:speech_to_text/speech_to_text.dart';
 
+import '../services/firebase_services.dart';
 import '../services/smart_parser.dart';
 import '../state/app_state.dart';
 import '../theme/app_theme.dart';
@@ -40,6 +41,8 @@ class _SmartInputSheetState extends State<_SmartInputSheet> {
   final _controller = TextEditingController();
   final SpeechToText _speech = SpeechToText();
   bool _isListening = false;
+  bool _isProcessing = false;
+  bool _hasVoiceTranscript = false;
 
   @override
   void dispose() {
@@ -53,7 +56,7 @@ class _SmartInputSheetState extends State<_SmartInputSheet> {
       await _speech.stop();
       setState(() => _isListening = false);
       if (_controller.text.trim().isNotEmpty) {
-        _process();
+        await _process(fromVoice: true);
       }
       return;
     }
@@ -87,25 +90,59 @@ class _SmartInputSheetState extends State<_SmartInputSheet> {
     await _speech.listen(
       onResult: (result) {
         if (!mounted) return;
-        setState(() => _controller.text = result.recognizedWords);
+        setState(() {
+          _controller.text = result.recognizedWords;
+          _hasVoiceTranscript = result.recognizedWords.trim().isNotEmpty;
+        });
       },
       listenOptions: SpeechListenOptions(localeId: 'en_US'),
     );
   }
 
-  void _process() {
+  Future<void> _process({bool fromVoice = false}) async {
     final text = _controller.text.trim();
-    if (text.isEmpty) return;
+    if (text.isEmpty || _isProcessing) return;
     final state = context.read<AppState>();
-    final parsed = state.processSmartInput(text);
-    _controller.clear();
-    setState(() {});
-    if (parsed != null) {
-      Future.delayed(const Duration(milliseconds: 600), () {
+    setState(() => _isProcessing = true);
+    try {
+      final ai = FirebaseVoiceCommandService.instance;
+      final result = fromVoice && ai.isAvailable
+          ? await ai.interpret(
+              transcript: text,
+              categoryIds: state.categories
+                  .map((category) => category.id)
+                  .toList(),
+            )
+          : null;
+      final parsed = result == null
+          ? state.processSmartInput(text)
+          : state.processSmartResult(text, result);
+      if (fromVoice && result == null) {
+        state.showToast(
+          'Firebase AI is not configured; voice command parsed locally.',
+        );
+      }
+      _controller.clear();
+      _hasVoiceTranscript = false;
+      if (mounted) setState(() {});
+      if (parsed != null) {
+        await Future<void>.delayed(const Duration(milliseconds: 600));
         if (!mounted) return;
         Navigator.of(context).pop();
         widget.onParsedTransaction(parsed);
-      });
+      }
+    } catch (error, stackTrace) {
+      debugPrint('AI voice command failed: $error\n$stackTrace');
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text(
+            'AI could not interpret that command. Check your connection and Firebase setup, then try again.',
+          ),
+        ),
+      );
+    } finally {
+      if (mounted) setState(() => _isProcessing = false);
     }
   }
 
@@ -251,7 +288,10 @@ class _SmartInputSheetState extends State<_SmartInputSheet> {
                   Expanded(
                     child: TextField(
                       controller: _controller,
-                      onChanged: (_) => setState(() {}),
+                      onChanged: (_) {
+                        _hasVoiceTranscript = false;
+                        setState(() {});
+                      },
                       maxLines: 3,
                       minLines: 1,
                       style: TextStyle(
@@ -288,7 +328,9 @@ class _SmartInputSheetState extends State<_SmartInputSheet> {
             SizedBox(
               width: double.infinity,
               child: ElevatedButton.icon(
-                onPressed: _controller.text.trim().isNotEmpty ? _process : null,
+                onPressed: _controller.text.trim().isNotEmpty && !_isProcessing
+                    ? () => _process(fromVoice: _hasVoiceTranscript)
+                    : null,
                 icon: const Icon(LucideIcons.arrowRight, color: Colors.black),
                 label: const Text(
                   'Process',

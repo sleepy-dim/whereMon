@@ -6,6 +6,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../constants/app_constants.dart';
 import '../models/types.dart';
+import '../services/firebase_services.dart';
 import '../services/notification_service.dart';
 import '../services/report_service.dart';
 import '../services/smart_parser.dart';
@@ -51,8 +52,12 @@ class AppState extends ChangeNotifier {
   // Toast Feedback
   String? toastMessage;
   bool showOnboarding = false;
+  bool isCloudSyncing = false;
+  String? cloudSyncError;
 
   SharedPreferences? _prefs;
+  Future<void> _cloudWriteQueue = Future<void>.value();
+  bool _suppressCloudSync = false;
 
   AppState() {
     _init();
@@ -61,6 +66,16 @@ class AppState extends ChangeNotifier {
   Future<void> _init() async {
     _prefs = await SharedPreferences.getInstance();
     await _loadData();
+    if (FirebaseBootstrap.isInitialized &&
+        FirebaseAccountService.instance.currentUser != null) {
+      try {
+        await _syncCloudData();
+      } catch (error, stackTrace) {
+        debugPrint('Cloud sync failed during startup: $error\n$stackTrace');
+        cloudSyncError =
+            'Cloud sync failed. Your local data is still available.';
+      }
+    }
     await NotificationService.instance.init();
     await NotificationService.instance.requestPermissions();
 
@@ -155,8 +170,151 @@ class AppState extends ChangeNotifier {
   Future<void> _save(String key, dynamic value) async {
     final prefs = _prefs;
     if (prefs == null) return;
-    await prefs.setString(key, jsonEncode(value));
+    final previousEncoded = prefs.getString(key);
+    final encoded = jsonEncode(value);
+    await prefs.setString(key, encoded);
+    if (_suppressCloudSync ||
+        !FirebaseBootstrap.isInitialized ||
+        FirebaseAccountService.instance.currentUser == null ||
+        !FirebaseDataService.collectionKeys.contains(key)) {
+      return;
+    }
+
+    final stableValue = jsonDecode(encoded);
+    final previousValue = previousEncoded == null
+        ? null
+        : jsonDecode(previousEncoded);
+    final pending = _cloudWriteQueue.then((_) {
+      return FirebaseDataService.instance.writeCollection(
+        key,
+        stableValue,
+        previousValue: previousValue,
+      );
+    });
+    _cloudWriteQueue = pending.catchError((Object error, StackTrace stack) {
+      debugPrint('Cloud sync failed: $error\n$stack');
+      cloudSyncError =
+          'Cloud sync failed. Your changes are saved on this device.';
+      notifyListeners();
+    });
+    await _cloudWriteQueue;
   }
+
+  Map<String, dynamic> _currentSnapshot() => {
+    'categories': categories.map((item) => item.toJson()).toList(),
+    'transactions': transactions.map((item) => item.toJson()).toList(),
+    'goals': goals.map((item) => item.toJson()).toList(),
+    'debts': debts.map((item) => item.toJson()).toList(),
+    'assets': assets.map((item) => item.toJson()).toList(),
+    'wallets': wallets.map((item) => item.toJson()).toList(),
+    'recurringProfiles': recurringProfiles
+        .map((item) => item.toJson())
+        .toList(),
+    'notificationLog': notificationLog.map((item) => item.toJson()).toList(),
+    'settings': settings.toJson(),
+  };
+
+  Future<void> _syncCloudData() async {
+    isCloudSyncing = true;
+    cloudSyncError = null;
+    notifyListeners();
+    try {
+      await _cloudWriteQueue;
+      final remoteSnapshot = await FirebaseDataService.instance.readSnapshot();
+      if (remoteSnapshot == null) {
+        await FirebaseDataService.instance.writeSnapshot(_currentSnapshot());
+      } else {
+        await _applyCloudSnapshot(remoteSnapshot);
+      }
+    } finally {
+      isCloudSyncing = false;
+      notifyListeners();
+    }
+  }
+
+  Future<void> _applyCloudSnapshot(Map<String, dynamic> snapshot) async {
+    _suppressCloudSync = true;
+    try {
+      categories = _decodeCloudList(snapshot['categories'], Category.fromJson);
+      transactions = _decodeCloudList(
+        snapshot['transactions'],
+        Transaction.fromJson,
+      );
+      goals = _decodeCloudList(snapshot['goals'], SavingsGoal.fromJson);
+      debts = _decodeCloudList(snapshot['debts'], Debt.fromJson);
+      assets = _decodeCloudList(snapshot['assets'], Asset.fromJson);
+      wallets = _decodeCloudList(snapshot['wallets'], Wallet.fromJson);
+      recurringProfiles = _decodeCloudList(
+        snapshot['recurringProfiles'],
+        RecurringProfile.fromJson,
+      );
+      notificationLog = _decodeCloudList(
+        snapshot['notificationLog'],
+        NotificationItem.fromJson,
+      );
+      final remoteSettings = snapshot['settings'];
+      if (remoteSettings is Map<String, dynamic>) {
+        settings = AppSettings.fromJson(remoteSettings);
+      }
+      await _persistSnapshotLocally();
+    } finally {
+      _suppressCloudSync = false;
+    }
+  }
+
+  List<T> _decodeCloudList<T>(
+    dynamic value,
+    T Function(Map<String, dynamic>) fromJson,
+  ) {
+    if (value is! List) {
+      throw const FormatException('Invalid cloud data collection.');
+    }
+    return value.map((item) {
+      if (item is! Map<String, dynamic>) {
+        throw const FormatException('Invalid record in cloud data collection.');
+      }
+      return fromJson(item);
+    }).toList();
+  }
+
+  Future<void> _persistSnapshotLocally() async {
+    final prefs = _prefs;
+    if (prefs == null) return;
+    final snapshot = _currentSnapshot();
+    for (final entry in snapshot.entries) {
+      await prefs.setString(entry.key, jsonEncode(entry.value));
+    }
+  }
+
+  Future<void> connectGoogleAccount() async {
+    if (!FirebaseBootstrap.isInitialized) {
+      throw StateError(
+        'Set up Firebase using the project instructions in README.md first.',
+      );
+    }
+    isCloudSyncing = true;
+    cloudSyncError = null;
+    notifyListeners();
+    try {
+      await FirebaseAccountService.instance.signInWithGoogle();
+      await _syncCloudData();
+    } catch (error) {
+      cloudSyncError = error.toString();
+      rethrow;
+    } finally {
+      isCloudSyncing = false;
+      notifyListeners();
+    }
+  }
+
+  Future<void> disconnectGoogleAccount() async {
+    await FirebaseAccountService.instance.signOut();
+    cloudSyncError = null;
+    notifyListeners();
+  }
+
+  String? get signedInEmail =>
+      FirebaseAccountService.instance.currentUser?.email;
 
   void _saveAll() {
     _save('categories', categories.map((e) => e.toJson()).toList());
@@ -1238,7 +1396,13 @@ class AppState extends ChangeNotifier {
 
   // Smart Input Processing
   SmartParseResult? processSmartInput(String rawText) {
-    final result = parseSmartInput(rawText);
+    return processSmartResult(rawText, parseSmartInput(rawText));
+  }
+
+  SmartParseResult? processSmartResult(
+    String rawText,
+    SmartParseResult result,
+  ) {
     smartMessages = [
       ...smartMessages,
       SmartMessage(text: rawText, isUser: true),
