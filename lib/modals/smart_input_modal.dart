@@ -3,6 +3,7 @@ import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:provider/provider.dart';
 import 'package:speech_to_text/speech_to_text.dart';
 
+import '../services/groq_assistant_service.dart';
 import '../services/smart_parser.dart';
 import '../state/app_state.dart';
 import '../theme/app_theme.dart';
@@ -102,7 +103,37 @@ class _SmartInputSheetState extends State<_SmartInputSheet> {
     final state = context.read<AppState>();
     setState(() => _isProcessing = true);
     try {
-      final parsed = state.processSmartInput(text);
+      final parsedInput = parseSmartInput(
+        text,
+        categories: state.categories,
+      );
+      SmartParseResult? parsed;
+      if (state.settings.enableGroqAssistant && parsedInput.isQuery) {
+        state.addSmartUserMessage(text);
+        try {
+          final answer = await GroqAssistantService.instance.answer(
+            question: text,
+            financialContext: state.groqFinancialContext(),
+          );
+          state.addSmartAssistantMessage(answer);
+        } on GroqAssistantException catch (error) {
+          debugPrint('Groq assistant request failed: ${error.message}');
+          parsed = state.processSmartResult(
+            text,
+            parsedInput,
+            userMessageAlreadyAdded: true,
+          );
+          if (mounted) {
+            ScaffoldMessenger.of(context).showSnackBar(
+              const SnackBar(
+                content: Text('Groq AI unavailable; answered locally.'),
+              ),
+            );
+          }
+        }
+      } else {
+        parsed = state.processSmartResult(text, parsedInput);
+      }
       _controller.clear();
       if (mounted) setState(() {});
       if (parsed != null) {
@@ -187,7 +218,7 @@ class _SmartInputSheetState extends State<_SmartInputSheet> {
                           ),
                           const SizedBox(height: 16),
                           Text(
-                            'Ask about your spending, set an expense budget, or prepare a transaction. Your finance data stays on this device.',
+                            'Ask about your spending, set an expense budget, or prepare a transaction. Local commands stay on this device. Groq sharing is optional in Settings.',
                             textAlign: TextAlign.center,
                             style: TextStyle(
                               color: widget.palette.textSecondary,

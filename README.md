@@ -100,10 +100,20 @@ API is enabled.
 
 The Money Assistant handles typed commands, spending summaries, and category
 budget updates locally. Voice input uses the device's configured Android speech
-recognizer; the app then processes the transcript locally without sending it or
-your finance data to Groq or Gemini. Try “What did I spend money on?”, “Set
-food budget to 500,” or “Coffee 25.” Transaction commands still open the review
-form before they are saved.
+recognizer. Groq AI is optional and off by default: add and verify your own Groq
+API key in **Settings**, then explicitly enable it to use Groq for assistant
+questions. The key is stored in Android secure storage and is not synced to
+Firebase or included in Android backups/device transfers; configure it again
+after restoring or moving the app.
+
+When Groq AI is enabled, the assistant sends your question and summarized
+financial context (currency, category totals, and budget amounts) to Groq.
+Transaction notes, IDs, and the full ledger are not sent. Groq usage may incur
+charges on your account. Budget changes and transaction commands continue to
+be processed locally; transaction commands still open the review form before
+they are saved. If Groq is disabled, unavailable, or rejects the key, the app
+uses its local assistant instead. Try “What did I spend money on?”, “Set food
+budget to 500,” or “Coffee 25.”
 
 ## Build and validate
 

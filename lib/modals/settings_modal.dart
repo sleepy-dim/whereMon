@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
+
 import '../models/types.dart';
+import '../services/groq_assistant_service.dart';
 import '../theme/app_theme.dart';
 
 Future<void> showSettingsModal({
@@ -59,6 +61,11 @@ class _SettingsSheet extends StatefulWidget {
 class _SettingsSheetState extends State<_SettingsSheet> {
   late AppSettings _local;
   late TextEditingController _thresholdsController;
+  final TextEditingController _groqApiKeyController = TextEditingController();
+  bool _hasGroqApiKey = false;
+  bool _isVerifyingGroqKey = false;
+  bool _groqStatusIsError = false;
+  String? _groqStatus;
 
   @override
   void initState() {
@@ -67,17 +74,97 @@ class _SettingsSheetState extends State<_SettingsSheet> {
     _thresholdsController = TextEditingController(
       text: _local.budgetAlertThresholds.join(','),
     );
+    _loadGroqApiKeyStatus();
   }
 
   @override
   void dispose() {
     _thresholdsController.dispose();
+    _groqApiKeyController.dispose();
     super.dispose();
   }
 
   void _update(AppSettings next) {
     setState(() => _local = next);
     widget.onUpdateSettings(next);
+  }
+
+  Future<void> _loadGroqApiKeyStatus() async {
+    try {
+      final hasKey = await GroqAssistantService.instance.hasApiKey();
+      if (!mounted) return;
+      final consentWithoutKey = !hasKey && _local.enableGroqAssistant;
+      if (consentWithoutKey) {
+        _update(_local.copyWith(enableGroqAssistant: false));
+      }
+      setState(() {
+        _hasGroqApiKey = hasKey;
+        _groqStatus = hasKey
+            ? 'A key is saved securely on this device.'
+            : consentWithoutKey
+            ? 'A saved key is required; Groq AI is disabled.'
+            : null;
+      });
+    } on GroqAssistantException catch (error) {
+      if (!mounted) return;
+      setState(() {
+        _groqStatus = error.message;
+        _groqStatusIsError = true;
+      });
+    }
+  }
+
+  Future<void> _verifyAndSaveGroqApiKey() async {
+    if (_isVerifyingGroqKey) return;
+    setState(() {
+      _isVerifyingGroqKey = true;
+      _groqStatus = null;
+      _groqStatusIsError = false;
+    });
+
+    try {
+      final enteredKey = _groqApiKeyController.text.trim();
+      if (enteredKey.isEmpty) {
+        await GroqAssistantService.instance.verifySavedApiKey();
+      } else {
+        await GroqAssistantService.instance.verifyApiKey(enteredKey);
+        await GroqAssistantService.instance.saveApiKey(enteredKey);
+        _groqApiKeyController.clear();
+      }
+      if (!mounted) return;
+      setState(() {
+        _hasGroqApiKey = true;
+        _groqStatus =
+            'Key verified and saved securely. Enable Groq AI above to use it.';
+      });
+    } on GroqAssistantException catch (error) {
+      if (!mounted) return;
+      setState(() {
+        _groqStatus = error.message;
+        _groqStatusIsError = true;
+      });
+    } finally {
+      if (mounted) setState(() => _isVerifyingGroqKey = false);
+    }
+  }
+
+  Future<void> _removeGroqApiKey() async {
+    try {
+      await GroqAssistantService.instance.deleteApiKey();
+      if (!mounted) return;
+      _update(_local.copyWith(enableGroqAssistant: false));
+      setState(() {
+        _hasGroqApiKey = false;
+        _groqStatus = 'Saved Groq API key removed.';
+        _groqStatusIsError = false;
+      });
+    } on GroqAssistantException catch (error) {
+      if (!mounted) return;
+      setState(() {
+        _groqStatus = error.message;
+        _groqStatusIsError = true;
+      });
+    }
   }
 
   @override
@@ -150,7 +237,9 @@ class _SettingsSheetState extends State<_SettingsSheet> {
                       onTap: () => _update(_local.copyWith(currency: curr)),
                       child: Container(
                         padding: const EdgeInsets.symmetric(
-                            horizontal: 14, vertical: 10),
+                          horizontal: 14,
+                          vertical: 10,
+                        ),
                         decoration: BoxDecoration(
                           color: selected ? palette.primary : palette.card,
                           borderRadius: BorderRadius.circular(10),
@@ -161,8 +250,9 @@ class _SettingsSheetState extends State<_SettingsSheet> {
                         child: Text(
                           curr.name,
                           style: TextStyle(
-                            color:
-                                selected ? Colors.black : palette.textSecondary,
+                            color: selected
+                                ? Colors.black
+                                : palette.textSecondary,
                             fontWeight: FontWeight.bold,
                             fontSize: 12,
                           ),
@@ -195,6 +285,120 @@ class _SettingsSheetState extends State<_SettingsSheet> {
                   palette,
                 ),
                 const SizedBox(height: 24),
+                _sectionTitle(
+                  LucideIcons.sparkles,
+                  'Optional Groq AI',
+                  palette,
+                ),
+                Text(
+                  'Your key is stored securely on this device. If you enable '
+                  'Groq AI, your question and category-level totals/budgets '
+                  'are sent to Groq; transaction notes, IDs, and the full '
+                  'ledger are not. '
+                  'Groq usage may incur charges on your account. Budget changes '
+                  'and transaction commands continue to run locally.',
+                  style: TextStyle(
+                    color: palette.textSecondary,
+                    fontSize: 12,
+                    height: 1.4,
+                  ),
+                ),
+                const SizedBox(height: 12),
+                TextField(
+                  controller: _groqApiKeyController,
+                  onChanged: (_) => setState(() {}),
+                  obscureText: true,
+                  autocorrect: false,
+                  enableSuggestions: false,
+                  style: TextStyle(color: palette.text),
+                  decoration: InputDecoration(
+                    hintText: _hasGroqApiKey
+                        ? 'Saved key hidden; enter a new key to replace'
+                        : 'Enter your Groq API key',
+                    hintStyle: TextStyle(color: palette.textSecondary),
+                    filled: true,
+                    fillColor: palette.card,
+                    border: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(10),
+                      borderSide: BorderSide.none,
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 8),
+                Row(
+                  children: [
+                    Expanded(
+                      child: OutlinedButton.icon(
+                        onPressed: _isVerifyingGroqKey
+                            ? null
+                            : _verifyAndSaveGroqApiKey,
+                        icon: _isVerifyingGroqKey
+                            ? SizedBox(
+                                width: 16,
+                                height: 16,
+                                child: CircularProgressIndicator(
+                                  strokeWidth: 2,
+                                  color: palette.primary,
+                                ),
+                              )
+                            : Icon(
+                                LucideIcons.keyRound,
+                                size: 16,
+                                color: palette.text,
+                              ),
+                        label: Text(
+                          _hasGroqApiKey &&
+                                  _groqApiKeyController.text.trim().isEmpty
+                              ? 'Verify saved key'
+                              : 'Verify & save key',
+                          style: TextStyle(color: palette.text),
+                        ),
+                        style: OutlinedButton.styleFrom(
+                          side: BorderSide(color: palette.border),
+                          padding: const EdgeInsets.symmetric(vertical: 14),
+                        ),
+                      ),
+                    ),
+                    if (_hasGroqApiKey) ...[
+                      const SizedBox(width: 8),
+                      IconButton(
+                        tooltip: 'Remove saved Groq API key',
+                        onPressed: _removeGroqApiKey,
+                        icon: Icon(LucideIcons.trash2, color: palette.danger),
+                      ),
+                    ],
+                  ],
+                ),
+                if (_groqStatus != null) ...[
+                  const SizedBox(height: 6),
+                  Text(
+                    _groqStatus!,
+                    style: TextStyle(
+                      color: _groqStatusIsError
+                          ? palette.danger
+                          : palette.textSecondary,
+                      fontSize: 12,
+                    ),
+                  ),
+                ],
+                const SizedBox(height: 8),
+                _switchRow(
+                  'Use Groq AI for questions',
+                  'Send assistant questions and summarized spending data to Groq.',
+                  _local.enableGroqAssistant,
+                  (enabled) {
+                    if (enabled && !_hasGroqApiKey) {
+                      setState(() {
+                        _groqStatus = 'Save and verify a Groq API key first.';
+                        _groqStatusIsError = true;
+                      });
+                      return;
+                    }
+                    _update(_local.copyWith(enableGroqAssistant: enabled));
+                  },
+                  palette,
+                ),
+                const SizedBox(height: 24),
                 _sectionTitle(LucideIcons.bell, 'Notifications', palette),
                 _switchRow(
                   'System Notifications',
@@ -222,7 +426,9 @@ class _SettingsSheetState extends State<_SettingsSheet> {
                 Text(
                   'Budget Alert Thresholds (%)',
                   style: TextStyle(
-                      color: palette.text, fontWeight: FontWeight.w600),
+                    color: palette.text,
+                    fontWeight: FontWeight.w600,
+                  ),
                 ),
                 const SizedBox(height: 6),
                 TextField(
@@ -249,18 +455,22 @@ class _SettingsSheetState extends State<_SettingsSheet> {
                   ),
                 ),
                 const SizedBox(height: 24),
-                _sectionTitle(
-                    LucideIcons.download, 'Data & Exports', palette),
+                _sectionTitle(LucideIcons.download, 'Data & Exports', palette),
                 const SizedBox(height: 8),
                 Row(
                   children: [
                     Expanded(
                       child: OutlinedButton.icon(
                         onPressed: widget.onExportCsv,
-                        icon: Icon(LucideIcons.fileSpreadsheet,
-                            size: 16, color: palette.text),
-                        label: Text('Export CSV',
-                            style: TextStyle(color: palette.text)),
+                        icon: Icon(
+                          LucideIcons.fileSpreadsheet,
+                          size: 16,
+                          color: palette.text,
+                        ),
+                        label: Text(
+                          'Export CSV',
+                          style: TextStyle(color: palette.text),
+                        ),
                         style: OutlinedButton.styleFrom(
                           side: BorderSide(color: palette.border),
                           padding: const EdgeInsets.symmetric(vertical: 14),
@@ -271,10 +481,15 @@ class _SettingsSheetState extends State<_SettingsSheet> {
                     Expanded(
                       child: OutlinedButton.icon(
                         onPressed: widget.onExportPdf,
-                        icon: Icon(LucideIcons.fileText,
-                            size: 16, color: palette.text),
-                        label: Text('Export PDF',
-                            style: TextStyle(color: palette.text)),
+                        icon: Icon(
+                          LucideIcons.fileText,
+                          size: 16,
+                          color: palette.text,
+                        ),
+                        label: Text(
+                          'Export PDF',
+                          style: TextStyle(color: palette.text),
+                        ),
                         style: OutlinedButton.styleFrom(
                           side: BorderSide(color: palette.border),
                           padding: const EdgeInsets.symmetric(vertical: 14),
@@ -289,8 +504,11 @@ class _SettingsSheetState extends State<_SettingsSheet> {
                     Navigator.of(context).pop();
                     widget.onOpenHelp();
                   },
-                  icon: Icon(LucideIcons.helpCircle,
-                      size: 18, color: palette.primary),
+                  icon: Icon(
+                    LucideIcons.helpCircle,
+                    size: 18,
+                    color: palette.primary,
+                  ),
                   label: Text(
                     'Help & Tutorial',
                     style: TextStyle(color: palette.text),

@@ -644,6 +644,7 @@ class AppSettings {
   final String? defaultIncomeCategoryId;
   final bool showSearchBar;
   final bool hasSeenOnboarding;
+  final bool enableGroqAssistant;
 
   const AppSettings({
     this.currency = CurrencyCode.USD,
@@ -661,6 +662,7 @@ class AppSettings {
     this.defaultIncomeCategoryId,
     this.showSearchBar = true,
     this.hasSeenOnboarding = false,
+    this.enableGroqAssistant = false,
   });
 
   AppSettings copyWith({
@@ -679,6 +681,7 @@ class AppSettings {
     String? defaultIncomeCategoryId,
     bool? showSearchBar,
     bool? hasSeenOnboarding,
+    bool? enableGroqAssistant,
   }) {
     return AppSettings(
       currency: currency ?? this.currency,
@@ -703,6 +706,8 @@ class AppSettings {
           defaultIncomeCategoryId ?? this.defaultIncomeCategoryId,
       showSearchBar: showSearchBar ?? this.showSearchBar,
       hasSeenOnboarding: hasSeenOnboarding ?? this.hasSeenOnboarding,
+      enableGroqAssistant:
+          enableGroqAssistant ?? this.enableGroqAssistant,
     );
   }
 
@@ -724,6 +729,7 @@ class AppSettings {
       'defaultIncomeCategoryId': defaultIncomeCategoryId,
     'showSearchBar': showSearchBar,
     'hasSeenOnboarding': hasSeenOnboarding,
+    'enableGroqAssistant': enableGroqAssistant,
   };
 
   factory AppSettings.fromJson(Map<String, dynamic> json) {
@@ -754,6 +760,7 @@ class AppSettings {
       defaultIncomeCategoryId: json['defaultIncomeCategoryId']?.toString(),
       showSearchBar: json['showSearchBar'] as bool? ?? true,
       hasSeenOnboarding: json['hasSeenOnboarding'] as bool? ?? false,
+      enableGroqAssistant: json['enableGroqAssistant'] as bool? ?? false,
     );
   }
 }

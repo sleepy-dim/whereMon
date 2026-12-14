@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -204,6 +206,7 @@ void main() {
           type: TransactionType.expense,
           categoryId: 'food',
           date: today,
+          note: 'Private merchant memo',
         ),
         Transaction(
           id: 'travel-expense',
@@ -220,6 +223,25 @@ void main() {
       );
       expect(state.smartMessages.last.text, contains('Food'));
       expect(state.smartMessages.last.text, contains('Transportation'));
+
+      const fallbackQuestion = 'What did I spend money on?';
+      state.addSmartUserMessage(fallbackQuestion);
+      state.processSmartResult(
+        fallbackQuestion,
+        parseSmartInput(fallbackQuestion, categories: state.categories),
+        userMessageAlreadyAdded: true,
+      );
+      expect(
+        state.smartMessages
+            .where((message) => message.isUser && message.text == fallbackQuestion)
+            .length,
+        1,
+      );
+
+      final financialContext = jsonEncode(state.groqFinancialContext());
+      expect(financialContext, contains('"totalExpenses":37.5'));
+      expect(financialContext, isNot(contains('food-expense')));
+      expect(financialContext, isNot(contains('Private merchant memo')));
 
       expect(state.processSmartInput('Set food budget to 500'), isNull);
       expect(

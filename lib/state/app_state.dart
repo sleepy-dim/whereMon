@@ -184,11 +184,22 @@ class AppState extends ChangeNotifier {
     final previousValue = previousEncoded == null
         ? null
         : jsonDecode(previousEncoded);
+    dynamic cloudValue = stableValue;
+    dynamic cloudPreviousValue = previousValue;
+    if (key == 'settings') {
+      if (stableValue is! Map<String, dynamic>) {
+        throw const FormatException('Invalid settings data for cloud sync.');
+      }
+      cloudValue = _settingsWithoutDeviceAiConsent(stableValue);
+      cloudPreviousValue = previousValue is Map<String, dynamic>
+          ? _settingsWithoutDeviceAiConsent(previousValue)
+          : null;
+    }
     final pending = _cloudWriteQueue.then((_) {
       return FirebaseDataService.instance.writeCollection(
         key,
-        stableValue,
-        previousValue: previousValue,
+        cloudValue,
+        previousValue: cloudPreviousValue,
       );
     });
     _cloudWriteQueue = pending.catchError((Object error, StackTrace stack) {
@@ -200,7 +211,7 @@ class AppState extends ChangeNotifier {
     await _cloudWriteQueue;
   }
 
-  Map<String, dynamic> _currentSnapshot() => {
+  Map<String, dynamic> _currentSnapshot({bool forCloud = false}) => {
     'categories': categories.map((item) => item.toJson()).toList(),
     'transactions': transactions.map((item) => item.toJson()).toList(),
     'goals': goals.map((item) => item.toJson()).toList(),
@@ -211,8 +222,18 @@ class AppState extends ChangeNotifier {
         .map((item) => item.toJson())
         .toList(),
     'notificationLog': notificationLog.map((item) => item.toJson()).toList(),
-    'settings': settings.toJson(),
+    'settings': forCloud
+        ? _settingsWithoutDeviceAiConsent(settings.toJson())
+        : settings.toJson(),
   };
+
+  Map<String, dynamic> _settingsWithoutDeviceAiConsent(
+    Map<String, dynamic> value,
+  ) {
+    final cloudSettings = Map<String, dynamic>.from(value);
+    cloudSettings.remove('enableGroqAssistant');
+    return cloudSettings;
+  }
 
   Future<void> _syncCloudData() async {
     isCloudSyncing = true;
@@ -222,7 +243,9 @@ class AppState extends ChangeNotifier {
       await _cloudWriteQueue;
       final remoteSnapshot = await FirebaseDataService.instance.readSnapshot();
       if (remoteSnapshot == null) {
-        await FirebaseDataService.instance.writeSnapshot(_currentSnapshot());
+        await FirebaseDataService.instance.writeSnapshot(
+          _currentSnapshot(forCloud: true),
+        );
       } else {
         await _applyCloudSnapshot(remoteSnapshot);
       }
@@ -254,7 +277,8 @@ class AppState extends ChangeNotifier {
       );
       final remoteSettings = snapshot['settings'];
       if (remoteSettings is Map<String, dynamic>) {
-        settings = AppSettings.fromJson(remoteSettings);
+        settings = AppSettings.fromJson(remoteSettings)
+            .copyWith(enableGroqAssistant: settings.enableGroqAssistant);
       }
       await _persistSnapshotLocally();
     } finally {
@@ -1404,13 +1428,10 @@ class AppState extends ChangeNotifier {
 
   SmartParseResult? processSmartResult(
     String rawText,
-    SmartParseResult result,
-  ) {
-    smartMessages = [
-      ...smartMessages,
-      SmartMessage(text: rawText, isUser: true),
-    ];
-    notifyListeners();
+    SmartParseResult result, {
+    bool userMessageAlreadyAdded = false,
+  }) {
+    if (!userMessageAlreadyAdded) addSmartUserMessage(rawText);
 
     if (result.isQuery) {
       var responseText =
@@ -1595,6 +1616,101 @@ class AppState extends ChangeNotifier {
   void _addSmartReply(String text) {
     smartMessages = [...smartMessages, SmartMessage(text: text, isUser: false)];
     notifyListeners();
+  }
+
+  void addSmartUserMessage(String text) {
+    smartMessages = [...smartMessages, SmartMessage(text: text, isUser: true)];
+    notifyListeners();
+  }
+
+  void addSmartAssistantMessage(String text) => _addSmartReply(text);
+
+  Map<String, Object?> groqFinancialContext() {
+    final now = DateTime.now();
+    final today = DateTime(now.year, now.month, now.day);
+
+    Map<String, Object?> summarize(Iterable<Transaction> periodTransactions) {
+      final totals = <String, double>{};
+      var total = 0.0;
+      var income = 0.0;
+      var count = 0;
+      for (final transaction in periodTransactions) {
+        final date = parseLocalDate(transaction.date);
+        if (date.isAfter(today)) continue;
+        if (transaction.type == TransactionType.income) {
+          income += transaction.amount;
+          continue;
+        }
+        if (transaction.type != TransactionType.expense) continue;
+        total += transaction.amount;
+        count++;
+        totals.update(
+          transaction.categoryId,
+          (amount) => amount + transaction.amount,
+          ifAbsent: () => transaction.amount,
+        );
+      }
+
+      final rankedTotals = totals.entries.toList()
+        ..sort((left, right) => right.value.compareTo(left.value));
+      return {
+        'totalIncome': income,
+        'totalExpenses': total,
+        'expenseCount': count,
+        'byCategory': rankedTotals.take(12).map((entry) {
+          final categoryName =
+              categories
+                  .where((category) => category.id == entry.key)
+                  .firstOrNull
+                  ?.name ??
+              'Other';
+          return {'category': categoryName, 'amount': entry.value};
+        }).toList(),
+      };
+    }
+
+    final monthTransactions = transactions.where((transaction) {
+      final date = parseLocalDate(transaction.date);
+      return date.year == now.year && date.month == now.month;
+    });
+    final yearTransactions = transactions.where((transaction) {
+      return parseLocalDate(transaction.date).year == now.year;
+    });
+    final currentMonthSpending = <String, double>{};
+    for (final transaction in monthTransactions) {
+      if (transaction.type != TransactionType.expense ||
+          parseLocalDate(transaction.date).isAfter(today)) {
+        continue;
+      }
+      currentMonthSpending.update(
+        transaction.categoryId,
+        (amount) => amount + transaction.amount,
+        ifAbsent: () => transaction.amount,
+      );
+    }
+    final budgets = categories
+        .where(
+          (category) =>
+              category.type == TransactionType.expense &&
+              (category.budget ?? 0) > 0,
+        )
+        .map((category) {
+          return {
+            'category': category.name,
+            'monthlyBudget': category.budget,
+            'spentThisMonth': currentMonthSpending[category.id] ?? 0.0,
+          };
+        })
+        .toList();
+
+    return {
+      'currency': settings.currency.name,
+      'asOf': formatDateForInput(today),
+      'currentBalance': balance,
+      'monthToDate': summarize(monthTransactions),
+      'yearToDate': summarize(yearTransactions),
+      'monthlyBudgets': budgets,
+    };
   }
 
   Future<bool> exportReportPdf() async {
